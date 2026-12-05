@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type SVGProps } from "react";
 import { MessageCircle, PlusSquare, Search, CircleUserRound, type LucideIcon } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { animate, motion, useMotionValue, useTransform, useVelocity } from "framer-motion";
+import { animate, motion, useMotionValue, useSpring, useTransform, useVelocity, type MotionValue } from "framer-motion";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/useAuth";
@@ -43,8 +43,29 @@ const TABS: Tab[] = [
   { key: "you", label: "You", path: "/profile/me", icon: CircleUserRound, match: (p) => p.startsWith("/profile/me") || p.startsWith("/settings") },
 ];
 
-const LENS_INSET = 4; // gap between the glass lens and the edge of its tab
-const SPRING = { type: "spring" as const, stiffness: 520, damping: 40, mass: 0.7 };
+/*
+ * Liquid-glass tab bar, like the iPhone's own (iOS 26) tab bars:
+ * - at rest the current tab sits on a soft grey pill;
+ * - touching the bar lifts the pill into a clear glass lens — bigger than the pill, standing out of the
+ *   bar — and the whole bar swells a little; what's under the lens is magnified, and near its rim it
+ *   bends with rainbow fringes (refraction);
+ * - the lens follows the finger, stretching while it moves fast; letting go springs it onto the nearest
+ *   tab and it melts back into the grey pill. A tap does the same in one go (lift, slide, land).
+ * Web pages can't refract what's behind them on iPhone (Safari has no backdrop SVG filters), so the lens
+ * draws its own magnified copies of the tabs, clipped to its shape: a sharp one in the middle and, near
+ * the rim, a more magnified dark copy with red / blue copies beside it.
+ */
+const INSET = 4; // gap between the pill and the bar's edge
+const LIFT_W = 0.3; // the lens is 30% wider than the pill…
+const LIFT_H = 0.4; // …and 40% taller, so it stands out of the bar (a wide capsule, like the iPhone's)
+const MAG = 0.12; // magnification in the lens' middle
+const MAG_EDGE = 0.34; // stronger near its rim (the bend)
+const BAR_SWELL_X = 0.035, BAR_SWELL_Y = 0.03;
+const LIFT_SPRING = { type: "spring" as const, stiffness: 620, damping: 34, mass: 0.6 };
+const LAND_SPRING = { type: "spring" as const, stiffness: 520, damping: 42, mass: 0.7 };
+const SLIDE_SPRING = { type: "spring" as const, stiffness: 430, damping: 30, mass: 0.8 }; // a touch of overshoot
+const FOLLOW_SPRING = { type: "spring" as const, stiffness: 1300, damping: 70, mass: 0.6 }; // trails the finger slightly
+const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 export const BottomNav = () => {
   const location = useLocation();
@@ -75,38 +96,79 @@ export const BottomNav = () => {
     t.match?.(location.pathname) || (t.key === "you" && !!me?.username && location.pathname === `/profile/${me.username}`)
   );
 
-  // ── Glass lens geometry ────────────────────────────────────────────
+  // ── Geometry ───────────────────────────────────────────────────────
   const rowRef = useRef<HTMLDivElement>(null);
-  const [colWidth, setColWidth] = useState(0);
-  const x = useMotionValue(0);
-  const velocity = useVelocity(x);
-  // Stretch the lens a little while it moves, like liquid glass.
-  const scaleX = useTransform(velocity, [-2400, 0, 2400], [1.22, 1, 1.22], { clamp: true });
-  const [dragging, setDragging] = useState(false);
-  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
-  const dragRef = useRef<{ id: number; startX: number; active: boolean } | null>(null);
-  const suppressClick = useRef(false);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const colW = size.w / TABS.length;
+  const pillW = Math.max(colW + 2, 0); // a capsule a touch wider than its tab, like the iPhone's
+  const pillH = Math.max(size.h - INSET * 2, 0);
+
+  const cx = useMotionValue(0); // the lens' centre, in the bar's own pixels
+  const lift = useMotionValue(0); // 0 = grey pill, 1 = glass lens
+  const speed = useVelocity(cx);
+  // Stretch while moving (and slim a little, like a drop), smoothed so it eases off after a stop.
+  const stretchRaw = useTransform(speed, (v) => Math.min(Math.abs(v) / 1600, 1) * 0.26);
+  const stretch = useSpring(stretchRaw, { stiffness: 380, damping: 30 });
+
+  const lensW = useTransform([lift, stretch], ([l, st]: number[]) => pillW * (1 + LIFT_W * l) * (1 + st));
+  const lensH = useTransform([lift, stretch], ([l, st]: number[]) => pillH * (1 + LIFT_H * l) * (1 - st * 0.22));
+  // At rest the pill stays inside the bar (end tabs keep the same gap as the top and bottom); the
+  // lifted lens may stand out past the bar's ends, like the real one.
+  const lensX = useTransform([cx, lensW, lift], ([c, w, l]: number[]) => {
+    const raw = c - w / 2;
+    const inside = Math.min(Math.max(raw, INSET), size.w - INSET - w);
+    return inside + (raw - inside) * Math.min(l, 1);
+  });
+  const lensY = useTransform(lensH, (h) => size.h / 2 - h / 2);
+  const pillOpacity = useTransform(lift, [0, 0.55], [1, 0]);
+  const glassOpacity = useTransform(lift, [0, 0.3], [0, 1]);
+  const barScaleX = useTransform(lift, (l) => 1 + BAR_SWELL_X * l);
+  const barScaleY = useTransform(lift, (l) => 1 + BAR_SWELL_Y * l);
+  // The copies of the tabs inside the lens: placed so they line up with the real ones, then magnified
+  // around the lens' centre.
+  const copyTransform = (mag: number, dx = 0) => ([c, w, h, l]: number[]) => {
+    const m = 1 + mag * l;
+    return `translate(${w / 2 - m * c + dx}px, ${h / 2 - (m * size.h) / 2}px) scale(${m})`;
+  };
+  const lensInputs: MotionValue<number>[] = [cx, lensW, lensH, lift];
+  const midCopy = useTransform(lensInputs, copyTransform(MAG));
+  const edgeCopy = useTransform(lensInputs, copyTransform(MAG_EDGE));
+  const edgeRed = useTransform(lensInputs, copyTransform(MAG_EDGE + 0.03, -1));
+  const edgeBlue = useTransform(lensInputs, copyTransform(MAG_EDGE - 0.03, 1));
 
   useLayoutEffect(() => {
     const row = rowRef.current;
     if (!row) return;
-    const measure = () => setColWidth(row.clientWidth / TABS.length);
+    const measure = () => setSize({ w: row.clientWidth, h: row.clientHeight });
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(row);
     return () => ro.disconnect();
   }, []);
 
-  const targetX = useCallback((i: number) => i * colWidth + LENS_INSET, [colWidth]);
+  const centerOf = useCallback((i: number) => i * colW + colW / 2, [colW]);
 
-  // Jump into place on first measure, glide on every change after that.
+  const [pressed, setPressed] = useState(false);
+  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  const press = useRef<{ id: number; startX: number; moved: boolean; startIndex: number } | null>(null);
+  const settling = useRef(false);
+
+  // Follow the page: jump into place on first measure, glide (lifted) when the tab changes otherwise.
   const placed = useRef(false);
+  const shownIndex = useRef(activeIndex);
   useEffect(() => {
-    if (!colWidth || activeIndex < 0 || dragging) return;
-    if (!placed.current) { x.set(targetX(activeIndex)); placed.current = true; return; }
-    const controls = animate(x, targetX(activeIndex), SPRING);
-    return () => controls.stop();
-  }, [activeIndex, colWidth, dragging, targetX, x]);
+    if (!colW || activeIndex < 0 || pressed || settling.current) return;
+    if (!placed.current) { cx.set(centerOf(activeIndex)); placed.current = true; shownIndex.current = activeIndex; return; }
+    if (Math.abs(cx.get() - centerOf(activeIndex)) < 0.5) return;
+    // Changed from elsewhere (back button, a link): the same lift-slide-land as a tap.
+    const far = shownIndex.current !== activeIndex;
+    shownIndex.current = activeIndex;
+    if (!far || reducedMotion()) { const c = animate(cx, centerOf(activeIndex), LAND_SPRING); return () => c.stop(); }
+    animate(lift, 1, LIFT_SPRING);
+    const c = animate(cx, centerOf(activeIndex), SLIDE_SPRING);
+    c.then(() => animate(lift, 0, LAND_SPRING));
+    return () => c.stop();
+  }, [activeIndex, colW, pressed, centerOf, cx, lift]);
 
   const openCreate = useCallback(() => {
     if (!user) { navigate("/auth"); return; }
@@ -115,136 +177,179 @@ export const BottomNav = () => {
 
   const select = (i: number) => {
     const tab = TABS[i];
-    if (tab.key === "create") {
-      openCreate();
-      if (activeIndex >= 0) animate(x, targetX(activeIndex), SPRING);
+    if (tab.key === "create") { openCreate(); return; }
+    if (i === activeIndex) {
+      // Re-tapping Home scrolls the feed back to the top instead of doing nothing.
+      if (tab.key === "home") window.dispatchEvent(new CustomEvent("sooz:feed-top"));
       return;
     }
-    if (i === activeIndex) animate(x, targetX(i), SPRING);
     if (tab.path) navigate(tab.path);
   };
 
-  const indexAt = (clientX: number) => {
-    const rect = rowRef.current!.getBoundingClientRect();
-    const local = Math.min(Math.max(clientX - rect.left - colWidth / 2, 0), colWidth * (TABS.length - 1));
-    return { local, index: Math.round(local / colWidth) };
+  /** Finger position in the bar's own pixels (the bar is scaled while pressed). */
+  const localX = (clientX: number) => {
+    const row = rowRef.current!;
+    const rect = row.getBoundingClientRect();
+    return ((clientX - rect.left) * row.clientWidth) / Math.max(rect.width, 1);
+  };
+  const nearest = (x: number) => Math.min(TABS.length - 1, Math.max(0, Math.floor(x / Math.max(colW, 1))));
+  /** Where the lens goes for a finger at x: under the finger, with a soft pull back past the ends. */
+  const lensTarget = (x: number) => {
+    const lo = centerOf(0), hi = centerOf(TABS.length - 1);
+    if (x < lo) return lo - (lo - x) * 0.22;
+    if (x > hi) return hi + (x - hi) * 0.22;
+    return x;
   };
 
-  // Press and slide across the bar to move the lens, release to pick a tab.
   const onPointerDown = (e: React.PointerEvent) => {
-    if (e.pointerType === "mouse" && e.button !== 0) return;
-    dragRef.current = { id: e.pointerId, startX: e.clientX, active: false };
+    if ((e.pointerType === "mouse" && e.button !== 0) || !colW) return;
+    const x = localX(e.clientX);
+    const i = nearest(x);
+    press.current = { id: e.pointerId, startX: e.clientX, moved: false, startIndex: i };
+    settling.current = false;
+    try { rowRef.current?.setPointerCapture(e.pointerId); } catch { /* already released */ }
+    setPressed(true);
+    setHoverIndex(i);
+    if (activeIndex < 0 || !placed.current) { cx.set(centerOf(i)); placed.current = true; } // no tab selected on this page: start under the finger
+    if (reducedMotion()) { cx.set(centerOf(i)); return; }
+    animate(lift, 1, LIFT_SPRING);
+    // Touching another tab draws the lens over to it; on the current tab it lifts where it is.
+    if (i !== activeIndex || activeIndex < 0) animate(cx, lensTarget(centerOf(i)), SLIDE_SPRING);
   };
   const onPointerMove = (e: React.PointerEvent) => {
-    const d = dragRef.current;
-    if (!d || d.id !== e.pointerId || !colWidth) return;
-    if (!d.active) {
-      if (Math.abs(e.clientX - d.startX) < 8) return;
-      d.active = true;
-      setDragging(true);
-      rowRef.current?.setPointerCapture(e.pointerId);
-    }
-    const { local, index } = indexAt(e.clientX);
-    x.set(local + LENS_INSET);
-    setHoverIndex(index);
+    const p = press.current;
+    if (!p || p.id !== e.pointerId) return;
+    if (!p.moved && Math.abs(e.clientX - p.startX) < 6) return;
+    p.moved = true;
+    const x = localX(e.clientX);
+    if (reducedMotion()) cx.set(lensTarget(x));
+    else animate(cx, lensTarget(x), FOLLOW_SPRING);
+    const i = nearest(x);
+    if (i !== hoverIndex) setHoverIndex(i);
   };
-  const endDrag = (e: React.PointerEvent, commit: boolean) => {
-    const d = dragRef.current;
-    dragRef.current = null;
-    if (!d?.active) return;
-    setDragging(false);
+  const release = (e: React.PointerEvent, commit: boolean) => {
+    const p = press.current;
+    if (!p || p.id !== e.pointerId) return;
+    press.current = null;
+    const picked = commit ? (p.moved ? nearest(localX(e.clientX)) : p.startIndex) : -1;
+    // Create opens a screen over the page: the lens returns to the page's own tab.
+    const home = picked >= 0 && TABS[picked].key !== "create" ? picked : activeIndex;
+    setPressed(false);
     setHoverIndex(null);
-    suppressClick.current = true;
-    setTimeout(() => { suppressClick.current = false; }, 0);
-    if (commit) select(indexAt(e.clientX).index);
-    else if (activeIndex >= 0) animate(x, targetX(activeIndex), SPRING);
+    if (home >= 0) {
+      settling.current = true;
+      shownIndex.current = home;
+      const slide = animate(cx, centerOf(home), SLIDE_SPRING);
+      // Land just before the slide finishes, like the real one.
+      const t = window.setTimeout(() => animate(lift, 0, LAND_SPRING), 160);
+      slide.then(() => { window.clearTimeout(t); animate(lift, 0, LAND_SPRING); settling.current = false; });
+    } else {
+      animate(lift, 0, LAND_SPRING);
+    }
+    if (picked >= 0) select(picked);
   };
 
-  const highlighted = dragging && hoverIndex !== null ? hoverIndex : activeIndex;
-  const showLens = colWidth > 0 && (activeIndex >= 0 || dragging);
+  const highlighted = pressed && hoverIndex !== null ? hoverIndex : activeIndex;
+  const showLens = colW > 0 && (activeIndex >= 0 || pressed);
+
+  const renderTab = (tab: Tab, i: number, copy = false) => {
+    const active = i === highlighted;
+    const isCreate = tab.key === "create";
+    const isYou = tab.key === "you";
+    const Icon = (active && tab.activeIcon) || tab.icon;
+    const icon = isYou && me?.avatar_url ? (
+      <img
+        src={me.avatar_url}
+        alt=""
+        draggable={false}
+        className={cn("h-[26px] w-[26px] rounded-full object-cover ring-2 transition-[box-shadow]", active ? "ring-current" : "ring-transparent")}
+        decoding="async"
+      />
+    ) : (
+      <Icon
+        className={cn("h-[25px] w-[25px] transition-transform duration-200", isCreate && showCreate && "rotate-45")}
+        strokeWidth={active ? 2.2 : 1.9}
+        // Only touch `fill` for icons that opt in — the solid Home icon brings its own fill.
+        {...(tab.fillWhenActive ? { fill: active ? "currentColor" : "none" } : {})}
+      />
+    );
+    const content = (
+      <>
+        <span className="relative flex h-[27px] items-center justify-center">
+          {icon}
+          {tab.key === "inbox" && unreadChats > 0 && (
+            <span className="absolute -right-2.5 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-amber-400 px-1 text-[10.5px] font-bold leading-none text-[#1a1204]">{unreadChats > 99 ? "99+" : unreadChats}</span>
+          )}
+        </span>
+        <span className="glass-tabbar__label">{tab.label}</span>
+      </>
+    );
+    const cls = cn("glass-tabbar__tab", (active || (isCreate && showCreate)) && "glass-tabbar__tab--active");
+    if (copy) return <span key={tab.key} className={cls}>{content}</span>;
+    if (isCreate) {
+      return (
+        <button key={tab.key} type="button" onClick={(e) => { if (e.detail === 0) openCreate(); }} aria-label="Create post" aria-expanded={showCreate} className={cls}>
+          {content}
+        </button>
+      );
+    }
+    return (
+      <Link
+        key={tab.key}
+        to={tab.path!}
+        draggable={false}
+        aria-label={tab.label}
+        aria-current={i === activeIndex ? "page" : undefined}
+        className={cls}
+        onClick={(e) => {
+          // Touches and clicks are handled by the bar (lift, slide, land); the keyboard uses the link.
+          if (e.detail !== 0) { e.preventDefault(); return; }
+          if (i === activeIndex && tab.key === "home") { e.preventDefault(); window.dispatchEvent(new CustomEvent("sooz:feed-top")); }
+        }}
+      >
+        {content}
+      </Link>
+    );
+  };
+  const copyRow = (cls: string, transform: MotionValue<string>) => (
+    <motion.span aria-hidden className={cn("glass-tabbar__copy", cls)} style={{ width: size.w, height: size.h, transform }}>
+      {TABS.map((t, i) => renderTab(t, i, true))}
+    </motion.span>
+  );
 
   return (
     <>
       <nav aria-label="Main navigation" className="mobile-bottom-nav md:hidden" data-immersive={isFeed ? "true" : undefined}>
-        <div
+        <motion.div
           ref={rowRef}
-          className="glass-tabbar"
+          className={cn("glass-tabbar", pressed && "glass-tabbar--pressed")}
+          style={{ scaleX: barScaleX, scaleY: barScaleY }}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
-          onPointerUp={(e) => endDrag(e, true)}
-          onPointerCancel={(e) => endDrag(e, false)}
-          onClickCapture={(e) => { if (suppressClick.current) { e.preventDefault(); e.stopPropagation(); } }}
+          onPointerUp={(e) => release(e, true)}
+          onPointerCancel={(e) => release(e, false)}
+          onContextMenu={(e) => e.preventDefault()}
         >
+          {/* The grey pill (under the tabs) */}
           {showLens && (
-            <motion.span
-              aria-hidden
-              className={cn("glass-tabbar__lens", dragging && "glass-tabbar__lens--lifted")}
-              style={{ x, scaleX, width: Math.max(colWidth - LENS_INSET * 2, 0) }}
-              animate={{ scale: dragging ? 1.14 : 1, opacity: 1 }}
-              initial={false}
-              transition={{ type: "spring", stiffness: 420, damping: 28 }}
-            />
+            <motion.span aria-hidden className="glass-tabbar__pill" style={{ x: lensX, y: lensY, width: lensW, height: lensH, opacity: pillOpacity }} />
           )}
 
-          {TABS.map((tab, i) => {
-            const active = i === highlighted;
-            const isCreate = tab.key === "create";
-            const isYou = tab.key === "you";
-            const Icon = (active && tab.activeIcon) || tab.icon;
-            const icon = isYou && me?.avatar_url ? (
-              <img
-                src={me.avatar_url}
-                alt=""
-                draggable={false}
-                className={cn("h-[26px] w-[26px] rounded-full object-cover ring-2 transition-[box-shadow]", active ? "ring-current" : "ring-transparent")}
-                decoding="async"
-              />
-            ) : (
-              <Icon
-                className={cn("h-[25px] w-[25px] transition-transform duration-200", isCreate && showCreate && "rotate-45")}
-                strokeWidth={active ? 2.3 : 1.9}
-                // Only touch `fill` for icons that opt in — the solid Home icon brings its own fill.
-                {...(tab.fillWhenActive ? { fill: active ? "currentColor" : "none" } : {})}
-              />
-            );
-            const content = (
-              <>
-                <span className="relative flex h-[27px] items-center justify-center">
-                  {icon}
-                  {tab.key === "inbox" && unreadChats > 0 && (
-                    <span className="absolute -right-2.5 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-amber-400 px-1 text-[10.5px] font-bold leading-none text-[#1a1204]">{unreadChats > 99 ? "99+" : unreadChats}</span>
-                  )}
-                </span>
-                <span className="glass-tabbar__label">{tab.label}</span>
-              </>
-            );
-            const cls = cn("glass-tabbar__tab", active && "glass-tabbar__tab--active");
+          {TABS.map((tab, i) => renderTab(tab, i))}
 
-            if (isCreate) {
-              return (
-                <button key={tab.key} type="button" onClick={openCreate} aria-label="Create post" aria-expanded={showCreate} className={cn(cls, showCreate && "glass-tabbar__tab--active")}>
-                  {content}
-                </button>
-              );
-            }
-            return (
-              <Link
-                key={tab.key}
-                to={tab.path!}
-                draggable={false}
-                aria-label={tab.label}
-                aria-current={i === activeIndex ? "page" : undefined}
-                className={cls}
-                onClick={(e) => {
-                  // Re-tapping Home scrolls the feed back to the top instead of doing nothing.
-                  if (i === activeIndex && tab.key === "home") { e.preventDefault(); window.dispatchEvent(new CustomEvent("sooz:feed-top")); }
-                }}
-              >
-                {content}
-              </Link>
-            );
-          })}
-        </div>
+          {/* The glass lens (over the tabs, drawing its own magnified copy of them) */}
+          {showLens && (
+            <motion.span aria-hidden className="glass-tabbar__lens" style={{ x: lensX, y: lensY, width: lensW, height: lensH, opacity: glassOpacity }}>
+              <span className="glass-tabbar__lens-body">
+                {copyRow("glass-tabbar__copy--mid", midCopy)}
+                {copyRow("glass-tabbar__copy--edge glass-tabbar__copy--red", edgeRed)}
+                {copyRow("glass-tabbar__copy--edge glass-tabbar__copy--blue", edgeBlue)}
+                {copyRow("glass-tabbar__copy--edge", edgeCopy)}
+              </span>
+              <span className="glass-tabbar__lens-rim" />
+            </motion.span>
+          )}
+        </motion.div>
       </nav>
 
       {showCreate && (
