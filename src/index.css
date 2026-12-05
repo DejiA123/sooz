@@ -287,7 +287,9 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   top: 0;
   border-radius: 9999px;
   pointer-events: none;
-  will-change: transform, width, height;
+  transform-origin: 0 0;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
 }
 .glass-tabbar__pill {
   z-index: 0;
@@ -304,10 +306,13 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   overflow: hidden;
   border-radius: inherit;
   /* nearly solid, so the real tabs under it don't show through beside the magnified copy */
-  background: linear-gradient(180deg, rgba(86, 88, 96, 0.92), rgba(62, 64, 72, 0.92));
-  -webkit-backdrop-filter: blur(18px) saturate(180%);
-  backdrop-filter: blur(18px) saturate(180%);
-  isolation: isolate;
+  background: linear-gradient(180deg, rgb(78, 80, 88), rgb(58, 60, 68));
+}
+/* each copy of the tab row sits in a lens-sized band whose mask picks the middle or the rim */
+.glass-tabbar__band {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
 }
 .glass-tabbar__copy {
   position: absolute;
@@ -316,22 +321,22 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   display: flex;
   align-items: stretch;
   transform-origin: 0 0;
+  will-change: transform;
   color: hsl(var(--tabbar-fg));
 }
 .glass-tabbar__copy .glass-tabbar__tab { color: inherit; }
-.glass-tabbar__copy .glass-tabbar__tab:active { transform: none; }
 /* sharp in the middle… */
-.glass-tabbar__copy--mid {
+.glass-tabbar__band--mid {
   -webkit-mask-image: linear-gradient(90deg, transparent 5%, #000 15%, #000 85%, transparent 95%);
   mask-image: linear-gradient(90deg, transparent 5%, #000 15%, #000 85%, transparent 95%);
 }
 /* …bent, with rainbow fringes, near the rim */
-.glass-tabbar__copy--edge {
+.glass-tabbar__band--edge {
   -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 5%, transparent 15%, transparent 85%, #000 95%, #000 100%);
   mask-image: linear-gradient(90deg, #000 0%, #000 5%, transparent 15%, transparent 85%, #000 95%, #000 100%);
 }
-.glass-tabbar__copy--red { color: #ff4f7b; opacity: 0.7; mix-blend-mode: screen; }
-.glass-tabbar__copy--blue { color: #3d8bff; opacity: 0.7; mix-blend-mode: screen; }
+.glass-tabbar__copy--red { color: #ff4f7b; opacity: 0.6; }
+.glass-tabbar__copy--blue { color: #3d8bff; opacity: 0.6; }
 /* the rim: a hairline, a bright inner edge, a faint reflection band along the top and bottom, and an
    iridescent tint that's strongest at the rounded ends */
 .glass-tabbar__lens-rim {
@@ -606,9 +611,7 @@ body.light-page .mobile-bottom-nav .glass-tabbar {
 body.light-page .mobile-bottom-nav .glass-tabbar--pressed { box-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.9); }
 body.light-page .mobile-bottom-nav .glass-tabbar__pill { background: linear-gradient(180deg, rgba(0, 0, 0, 0.085), rgba(0, 0, 0, 0.07)); }
 body.light-page .mobile-bottom-nav .glass-tabbar__lens { box-shadow: 0 9px 20px -8px rgba(0, 0, 0, 0.2), 0 2px 5px -2px rgba(0, 0, 0, 0.08); }
-body.light-page .mobile-bottom-nav .glass-tabbar__lens-body { background: rgba(253, 253, 253, 0.95); }
-body.light-page .mobile-bottom-nav .glass-tabbar__copy--red,
-body.light-page .mobile-bottom-nav .glass-tabbar__copy--blue { mix-blend-mode: multiply; }
+body.light-page .mobile-bottom-nav .glass-tabbar__lens-body { background: rgb(253, 253, 253); }
 body.light-page .mobile-bottom-nav .glass-tabbar__copy--red { color: #ff2d6a; }
 body.light-page .mobile-bottom-nav .glass-tabbar__copy--blue { color: #1f7aff; }
 /* the white lens: grey hairline, bright inner edge, and the soft grey bezel bands inside along the top

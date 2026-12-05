@@ -64,7 +64,6 @@ const BAR_SWELL_X = 0.035, BAR_SWELL_Y = 0.03;
 const LIFT_SPRING = { type: "spring" as const, stiffness: 620, damping: 34, mass: 0.6 };
 const LAND_SPRING = { type: "spring" as const, stiffness: 520, damping: 42, mass: 0.7 };
 const SLIDE_SPRING = { type: "spring" as const, stiffness: 430, damping: 30, mass: 0.8 }; // a touch of overshoot
-const FOLLOW_SPRING = { type: "spring" as const, stiffness: 1300, damping: 70, mass: 0.6 }; // trails the finger slightly
 const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 export const BottomNav = () => {
@@ -110,31 +109,43 @@ export const BottomNav = () => {
   const stretchRaw = useTransform(speed, (v) => Math.min(Math.abs(v) / 1600, 1) * 0.26);
   const stretch = useSpring(stretchRaw, { stiffness: 380, damping: 30 });
 
-  const lensW = useTransform([lift, stretch], ([l, st]: number[]) => pillW * (1 + LIFT_W * l) * (1 + st));
-  const lensH = useTransform([lift, stretch], ([l, st]: number[]) => pillH * (1 + LIFT_H * l) * (1 - st * 0.22));
-  // At rest the pill stays inside the bar (end tabs keep the same gap as the top and bottom); the
-  // lifted lens may stand out past the bar's ends, like the real one.
-  const lensX = useTransform([cx, lensW, lift], ([c, w, l]: number[]) => {
+  // Everything moves by transform only (no width / height changes), so the phone's graphics chip does it
+  // without re-laying out the page: the lens is drawn once at its lifted size and scaled, the pill once
+  // at its resting size.
+  const baseW = pillW * (1 + LIFT_W), baseH = pillH * (1 + LIFT_H);
+  const geo = (c: number, l: number, st: number) => {
+    const w = pillW * (1 + LIFT_W * l) * (1 + st);
+    const h = pillH * (1 + LIFT_H * l) * (1 - st * 0.22);
+    // At rest the pill stays inside the bar (end tabs keep the same gap as the top and bottom); the
+    // lifted lens may stand out past the bar's ends, like the real one.
     const raw = c - w / 2;
     const inside = Math.min(Math.max(raw, INSET), size.w - INSET - w);
-    return inside + (raw - inside) * Math.min(l, 1);
+    return { w, h, x: inside + (raw - inside) * Math.min(l, 1), y: size.h / 2 - h / 2 };
+  };
+  const geoInputs: MotionValue<number>[] = [cx, lift, stretch];
+  const lensTransform = useTransform(geoInputs, ([c, l, st]: number[]) => {
+    const g = geo(c, l, st);
+    return `translate3d(${g.x}px, ${g.y}px, 0) scale(${g.w / (baseW || 1)}, ${g.h / (baseH || 1)})`;
   });
-  const lensY = useTransform(lensH, (h) => size.h / 2 - h / 2);
+  const pillTransform = useTransform(geoInputs, ([c, l, st]: number[]) => {
+    const g = geo(c, l, st);
+    return `translate3d(${g.x}px, ${g.y}px, 0) scale(${g.w / (pillW || 1)}, ${g.h / (pillH || 1)})`;
+  });
   const pillOpacity = useTransform(lift, [0, 0.55], [1, 0]);
   const glassOpacity = useTransform(lift, [0, 0.3], [0, 1]);
   const barScaleX = useTransform(lift, (l) => 1 + BAR_SWELL_X * l);
   const barScaleY = useTransform(lift, (l) => 1 + BAR_SWELL_Y * l);
-  // The copies of the tabs inside the lens: placed so they line up with the real ones, then magnified
-  // around the lens' centre.
-  const copyTransform = (mag: number, dx = 0) => ([c, w, h, l]: number[]) => {
+  // The copies of the tabs inside the lens: undo the lens' own scale, line them up with the real tabs,
+  // then magnify around the lens' centre.
+  const copyTransform = (mag: number, dx = 0) => ([c, l, st]: number[]) => {
+    const g = geo(c, l, st);
     const m = 1 + mag * l;
-    return `translate(${w / 2 - m * c + dx}px, ${h / 2 - (m * size.h) / 2}px) scale(${m})`;
+    return `scale(${(baseW || 1) / g.w}, ${(baseH || 1) / g.h}) translate3d(${g.w / 2 - m * c + dx}px, ${g.h / 2 - (m * size.h) / 2}px, 0) scale(${m})`;
   };
-  const lensInputs: MotionValue<number>[] = [cx, lensW, lensH, lift];
-  const midCopy = useTransform(lensInputs, copyTransform(MAG));
-  const edgeCopy = useTransform(lensInputs, copyTransform(MAG_EDGE));
-  const edgeRed = useTransform(lensInputs, copyTransform(MAG_EDGE + 0.03, -1));
-  const edgeBlue = useTransform(lensInputs, copyTransform(MAG_EDGE - 0.03, 1));
+  const midCopy = useTransform(geoInputs, copyTransform(MAG));
+  const edgeCopy = useTransform(geoInputs, copyTransform(MAG_EDGE));
+  const edgeRed = useTransform(geoInputs, copyTransform(MAG_EDGE + 0.03, -1));
+  const edgeBlue = useTransform(geoInputs, copyTransform(MAG_EDGE - 0.03, 1));
 
   useLayoutEffect(() => {
     const row = rowRef.current;
@@ -149,8 +160,8 @@ export const BottomNav = () => {
   const centerOf = useCallback((i: number) => i * colW + colW / 2, [colW]);
 
   const [pressed, setPressed] = useState(false);
-  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
-  const press = useRef<{ id: number; startX: number; moved: boolean; startIndex: number } | null>(null);
+  // The press: where it started, and the bar's centre then (so moves need no layout reads).
+  const press = useRef<{ id: number; startX: number; moved: boolean; startIndex: number; mid: number } | null>(null);
   const settling = useRef(false);
 
   // Follow the page: jump into place on first measure, glide (lifted) when the tab changes otherwise.
@@ -186,11 +197,13 @@ export const BottomNav = () => {
     if (tab.path) navigate(tab.path);
   };
 
-  /** Finger position in the bar's own pixels (the bar is scaled while pressed). */
-  const localX = (clientX: number) => {
-    const row = rowRef.current!;
-    const rect = row.getBoundingClientRect();
-    return ((clientX - rect.left) * row.clientWidth) / Math.max(rect.width, 1);
+  /** Finger position in the bar's own pixels (the bar is scaled around its centre while pressed). */
+  const localX = (clientX: number, mid = press.current?.mid) => {
+    if (mid == null) {
+      const rect = rowRef.current!.getBoundingClientRect();
+      mid = rect.left + rect.width / 2;
+    }
+    return (clientX - mid) / barScaleX.get() + size.w / 2;
   };
   const nearest = (x: number) => Math.min(TABS.length - 1, Math.max(0, Math.floor(x / Math.max(colW, 1))));
   /** Where the lens goes for a finger at x: under the finger, with a soft pull back past the ends. */
@@ -203,13 +216,14 @@ export const BottomNav = () => {
 
   const onPointerDown = (e: React.PointerEvent) => {
     if ((e.pointerType === "mouse" && e.button !== 0) || !colW) return;
-    const x = localX(e.clientX);
+    const rect = rowRef.current!.getBoundingClientRect();
+    const mid = rect.left + rect.width / 2;
+    const x = localX(e.clientX, mid);
     const i = nearest(x);
-    press.current = { id: e.pointerId, startX: e.clientX, moved: false, startIndex: i };
+    press.current = { id: e.pointerId, startX: e.clientX, moved: false, startIndex: i, mid };
     settling.current = false;
     try { rowRef.current?.setPointerCapture(e.pointerId); } catch { /* already released */ }
     setPressed(true);
-    setHoverIndex(i);
     if (activeIndex < 0 || !placed.current) { cx.set(centerOf(i)); placed.current = true; } // no tab selected on this page: start under the finger
     if (reducedMotion()) { cx.set(centerOf(i)); return; }
     animate(lift, 1, LIFT_SPRING);
@@ -221,11 +235,9 @@ export const BottomNav = () => {
     if (!p || p.id !== e.pointerId) return;
     if (!p.moved && Math.abs(e.clientX - p.startX) < 6) return;
     p.moved = true;
-    const x = localX(e.clientX);
-    if (reducedMotion()) cx.set(lensTarget(x));
-    else animate(cx, lensTarget(x), FOLLOW_SPRING);
-    const i = nearest(x);
-    if (i !== hoverIndex) setHoverIndex(i);
+    // Right under the finger, every frame — no trailing spring (that read as lag).
+    cx.stop();
+    cx.set(lensTarget(localX(e.clientX)));
   };
   const release = (e: React.PointerEvent, commit: boolean) => {
     const p = press.current;
@@ -235,7 +247,6 @@ export const BottomNav = () => {
     // Create opens a screen over the page: the lens returns to the page's own tab.
     const home = picked >= 0 && TABS[picked].key !== "create" ? picked : activeIndex;
     setPressed(false);
-    setHoverIndex(null);
     if (home >= 0) {
       settling.current = true;
       shownIndex.current = home;
@@ -249,7 +260,7 @@ export const BottomNav = () => {
     if (picked >= 0) select(picked);
   };
 
-  const highlighted = pressed && hoverIndex !== null ? hoverIndex : activeIndex;
+  const highlighted = activeIndex;
   const showLens = colW > 0 && (activeIndex >= 0 || pressed);
 
   const renderTab = (tab: Tab, i: number, copy = false) => {
@@ -311,8 +322,8 @@ export const BottomNav = () => {
       </Link>
     );
   };
-  const copyRow = (cls: string, transform: MotionValue<string>) => (
-    <motion.span aria-hidden className={cn("glass-tabbar__copy", cls)} style={{ width: size.w, height: size.h, transform }}>
+  const copy = (transform: MotionValue<string>, cls?: string) => (
+    <motion.span className={cn("glass-tabbar__copy", cls)} style={{ width: size.w, height: size.h, transform }}>
       {TABS.map((t, i) => renderTab(t, i, true))}
     </motion.span>
   );
@@ -332,19 +343,23 @@ export const BottomNav = () => {
         >
           {/* The grey pill (under the tabs) */}
           {showLens && (
-            <motion.span aria-hidden className="glass-tabbar__pill" style={{ x: lensX, y: lensY, width: lensW, height: lensH, opacity: pillOpacity }} />
+            <motion.span aria-hidden className="glass-tabbar__pill" style={{ width: pillW, height: pillH, transform: pillTransform, opacity: pillOpacity }} />
           )}
 
           {TABS.map((tab, i) => renderTab(tab, i))}
 
           {/* The glass lens (over the tabs, drawing its own magnified copy of them) */}
           {showLens && (
-            <motion.span aria-hidden className="glass-tabbar__lens" style={{ x: lensX, y: lensY, width: lensW, height: lensH, opacity: glassOpacity }}>
+            <motion.span aria-hidden className="glass-tabbar__lens" style={{ width: baseW, height: baseH, transform: lensTransform, opacity: glassOpacity }}>
               <span className="glass-tabbar__lens-body">
-                {copyRow("glass-tabbar__copy--mid", midCopy)}
-                {copyRow("glass-tabbar__copy--edge glass-tabbar__copy--red", edgeRed)}
-                {copyRow("glass-tabbar__copy--edge glass-tabbar__copy--blue", edgeBlue)}
-                {copyRow("glass-tabbar__copy--edge", edgeCopy)}
+                {/* two masked bands (masks are costly to redraw on iPhone): the sharp middle… */}
+                <span className="glass-tabbar__band glass-tabbar__band--mid">{copy(midCopy)}</span>
+                {/* …and the rim, bent, with red / blue fringes */}
+                <span className="glass-tabbar__band glass-tabbar__band--edge">
+                  {copy(edgeRed, "glass-tabbar__copy--red")}
+                  {copy(edgeBlue, "glass-tabbar__copy--blue")}
+                  {copy(edgeCopy)}
+                </span>
               </span>
               <span className="glass-tabbar__lens-rim" />
             </motion.span>
