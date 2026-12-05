@@ -56,8 +56,8 @@ const TABS: Tab[] = [
  * the rim, a more magnified dark copy with red / blue copies beside it.
  */
 const INSET = 4; // gap between the pill and the bar's edge
-const LIFT_W = 0.3; // the lens is 30% wider than the pill…
-const LIFT_H = 0.4; // …and 40% taller, so it stands out of the bar (a wide capsule, like the iPhone's)
+const LIFT_W = 0.42; // the lens is 42% wider than the pill…
+const LIFT_H = 0.38; // …and 40% taller, so it stands out of the bar (a wide capsule, like the iPhone's)
 const MAG = 0.12; // magnification in the lens' middle
 const MAG_EDGE = 0.34; // stronger near its rim (the bend)
 const BAR_SWELL_X = 0.035, BAR_SWELL_Y = 0.03;
