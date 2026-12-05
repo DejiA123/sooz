@@ -15,13 +15,6 @@ const Solid = ({ children, ...props }: Props) => (
   </svg>
 );
 
-/** Outline house matching lucide's stroke style. */
-export const HomeOutline = (props: Props) => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}>
-    <path d="M3.5 10.4a2 2 0 0 1 .7-1.5l6.5-5.6a2 2 0 0 1 2.6 0l6.5 5.6a2 2 0 0 1 .7 1.5V19a2 2 0 0 1-2 2h-3.5v-5.5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1V21H5.5a2 2 0 0 1-2-2z" />
-  </svg>
-);
-
 /** House with its door cut out (thepowerhouse's HomeSolid) */
 const HomeSolid = (props: Props) => (
   <Solid {...props}>
@@ -57,13 +50,11 @@ const InboxSolid = (props: Props) => (
   </Solid>
 );
 
-/** A person in a circle, cut out of a solid disc */
+/** One person (thepowerhouse's MeSolid) */
 const YouSolid = (props: Props) => (
   <Solid {...props}>
-    <path
-      fillRule="evenodd"
-      d="M12 2.2a9.8 9.8 0 1 1 0 19.6 9.8 9.8 0 0 1 0-19.6zm0 4a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8zm0 8.6c-2.7 0-5 1.3-6.1 3.2a7.8 7.8 0 0 0 12.2 0c-1.1-1.9-3.4-3.2-6.1-3.2z"
-    />
+    <circle cx="12" cy="7.6" r="4.6" />
+    <path d="M3.4 19.4c0-3.7 3.8-6.3 8.6-6.3s8.6 2.6 8.6 6.3c0 .9-.7 1.6-1.6 1.6H5c-.9 0-1.6-.7-1.6-1.6z" />
   </Solid>
 );
 
