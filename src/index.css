@@ -378,7 +378,8 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   justify-content: center;
   gap: 2px;
   color: hsl(var(--tabbar-fg) / 0.86);
-  transition: color 0.2s ease;
+  /* no colour fade: when the page turns light / dark the tabs must switch with the bar, or they
+     vanish for a moment (dark icons on the dark bar, light ones on the white bar) */
   -webkit-tap-highlight-color: transparent;
   -webkit-touch-callout: none;
 }
