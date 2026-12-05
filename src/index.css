@@ -278,38 +278,87 @@ input, textarea { -webkit-user-select: text; user-select: text; }
     rgba(12, 12, 16, 0.5);
 }
 
+/* Liquid glass (BottomNav.tsx): the grey pill under the tabs and the glass lens over them share one
+   geometry (left / top 0, moved and sized by the component). */
+.glass-tabbar__pill,
 .glass-tabbar__lens {
   position: absolute;
-  top: 5px;
-  bottom: 5px;
   left: 0;
+  top: 0;
   border-radius: 9999px;
   pointer-events: none;
-  background: rgba(20, 24, 40, 0.07);
-  box-shadow: inset 0 0 0 1px rgba(20, 24, 40, 0.03);
-  transform-origin: center;
-  will-change: transform;
+  will-change: transform, width, height;
 }
-.dark .glass-tabbar__lens,
-.mobile-bottom-nav[data-immersive="true"] .glass-tabbar__lens {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0.08));
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+.glass-tabbar__pill {
+  z-index: 0;
+  background: rgba(255, 255, 255, 0.16);
 }
-/* While dragging, the lens lifts like a drop of glass that magnifies what is under it. */
-.mobile-bottom-nav .glass-tabbar .glass-tabbar__lens.glass-tabbar__lens--lifted {
-  top: -4px;
-  bottom: -4px;
-  background: rgba(255, 255, 255, 0.10);
-  -webkit-backdrop-filter: blur(1.5px) saturate(220%) brightness(1.15);
-  backdrop-filter: blur(1.5px) saturate(220%) brightness(1.15);
+.glass-tabbar__lens {
+  z-index: 2;
+  /* soft shadow under the drop of glass */
+  box-shadow: 0 10px 22px -8px rgba(0, 0, 0, 0.5), 0 2px 6px -2px rgba(0, 0, 0, 0.3);
+}
+.glass-tabbar__lens-body {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  /* nearly solid, so the real tabs under it don't show through beside the magnified copy */
+  background: linear-gradient(180deg, rgba(86, 88, 96, 0.92), rgba(62, 64, 72, 0.92));
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  backdrop-filter: blur(18px) saturate(180%);
+  isolation: isolate;
+}
+.glass-tabbar__copy {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: stretch;
+  transform-origin: 0 0;
+  color: hsl(var(--tabbar-fg));
+}
+.glass-tabbar__copy .glass-tabbar__tab { color: inherit; }
+.glass-tabbar__copy .glass-tabbar__tab:active { transform: none; }
+/* sharp in the middle… */
+.glass-tabbar__copy--mid {
+  -webkit-mask-image: linear-gradient(90deg, transparent 5%, #000 15%, #000 85%, transparent 95%);
+  mask-image: linear-gradient(90deg, transparent 5%, #000 15%, #000 85%, transparent 95%);
+}
+/* …bent, with rainbow fringes, near the rim */
+.glass-tabbar__copy--edge {
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 5%, transparent 15%, transparent 85%, #000 95%, #000 100%);
+  mask-image: linear-gradient(90deg, #000 0%, #000 5%, transparent 15%, transparent 85%, #000 95%, #000 100%);
+}
+.glass-tabbar__copy--red { color: #ff4f7b; opacity: 0.7; mix-blend-mode: screen; }
+.glass-tabbar__copy--blue { color: #3d8bff; opacity: 0.7; mix-blend-mode: screen; }
+/* the rim: a hairline, a bright inner edge, a faint reflection band along the top and bottom, and an
+   iridescent tint that's strongest at the rounded ends */
+.glass-tabbar__lens-rim {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.55),
-    inset 2px 3px 8px rgba(255, 255, 255, 0.45),
-    inset -3px -4px 10px rgba(120, 160, 255, 0.25),
-    inset 3px -2px 10px rgba(255, 170, 120, 0.2),
-    0 10px 28px -6px rgba(0, 0, 0, 0.55);
+    inset 0 0 0 0.75px rgba(255, 255, 255, 0.42),
+    inset 0 1.5px 1px -0.5px rgba(255, 255, 255, 0.55),
+    inset 0 7px 5px -6px rgba(255, 255, 255, 0.22),
+    inset 0 -7px 5px -6px rgba(255, 255, 255, 0.14),
+    0 0 0 0.5px rgba(0, 0, 0, 0.35);
+}
+.glass-tabbar__lens-rim::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 2px;
+  background:
+    linear-gradient(90deg, rgba(255, 120, 170, 0.55), rgba(255, 220, 120, 0.4) 9%, rgba(120, 220, 255, 0.35) 16%, transparent 26%,
+      transparent 74%, rgba(130, 170, 255, 0.4) 84%, rgba(255, 210, 130, 0.4) 91%, rgba(255, 130, 190, 0.55));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  filter: blur(0.6px);
+  opacity: 0.5;
 }
 
 .glass-tabbar__tab {
@@ -322,12 +371,12 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   align-items: center;
   justify-content: center;
   gap: 2px;
-  color: hsl(var(--tabbar-fg) / 0.78);
-  transition: color 0.2s ease, transform 0.15s ease;
+  color: hsl(var(--tabbar-fg) / 0.86);
+  transition: color 0.2s ease;
   -webkit-tap-highlight-color: transparent;
   -webkit-touch-callout: none;
 }
-.glass-tabbar__tab:active { transform: scale(0.92); }
+.glass-tabbar__tab { transform-origin: center; }
 .glass-tabbar__tab--active { color: hsl(var(--tabbar-fg)); }
 .glass-tabbar__tab:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: -6px; border-radius: 9999px; }
 .glass-tabbar__label {
@@ -541,13 +590,33 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 /* Messages list (light, like TikTok's inbox): a white page with softly rounded top corners under the
    dark status bar, running under the floating bottom bar (which turns light here). */
 .messages-scroll { padding-bottom: calc(var(--bottom-nav-height) + 8px); }
+/* Light pages: the white liquid-glass bar of the iPhone's own apps. */
 body.light-page .mobile-bottom-nav .glass-tabbar {
-  --tabbar-fg: 0 0% 9%;
-  background: rgba(255, 255, 255, 0.86);
-  border-color: rgba(0, 0, 0, 0.08);
-  box-shadow: 0 12px 34px -14px rgba(0, 0, 0, 0.28), 0 3px 10px -4px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --tabbar-fg: 0 0% 7%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(251, 251, 251, 0.86));
+  border-color: rgba(0, 0, 0, 0.1);
+  box-shadow:
+    0 10px 30px -12px rgba(0, 0, 0, 0.16),
+    0 2px 8px -3px rgba(0, 0, 0, 0.06),
+    inset 0 1px 0.5px rgba(255, 255, 255, 1),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.55),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.025);
 }
-body.light-page .mobile-bottom-nav .glass-tabbar__lens { background: rgba(0, 0, 0, 0.07); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.03); }
+body.light-page .mobile-bottom-nav .glass-tabbar__pill { background: rgba(0, 0, 0, 0.078); }
+body.light-page .mobile-bottom-nav .glass-tabbar__lens { box-shadow: 0 9px 20px -8px rgba(0, 0, 0, 0.2), 0 2px 5px -2px rgba(0, 0, 0, 0.08); }
+body.light-page .mobile-bottom-nav .glass-tabbar__lens-body { background: rgba(253, 253, 253, 0.95); }
+body.light-page .mobile-bottom-nav .glass-tabbar__copy--red,
+body.light-page .mobile-bottom-nav .glass-tabbar__copy--blue { mix-blend-mode: multiply; }
+body.light-page .mobile-bottom-nav .glass-tabbar__copy--red { color: #ff2d6a; }
+body.light-page .mobile-bottom-nav .glass-tabbar__copy--blue { color: #1f7aff; }
+body.light-page .mobile-bottom-nav .glass-tabbar__lens-rim {
+  box-shadow:
+    inset 0 0 0 0.75px rgba(255, 255, 255, 0.9),
+    inset 0 2px 1.5px -0.5px rgba(255, 255, 255, 1),
+    inset 0 8px 5px -6px rgba(0, 0, 0, 0.07),
+    inset 0 -8px 5px -6px rgba(0, 0, 0, 0.06),
+    0 0 0 0.6px rgba(0, 0, 0, 0.17);
+}
 /* White pages (Messages, chats, profiles — src/lib/statusBar.ts): white behind everything, so no dark
    edge shows when the page is pulled past its top or bottom, and the app's top bar turns white. */
 html.light-page, body.light-page { background: #fff; }
