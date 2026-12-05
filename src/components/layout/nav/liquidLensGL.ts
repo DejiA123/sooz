@@ -1,8 +1,7 @@
 /**
  * The bottom bar's glass lens, drawn on the phone's graphics chip (WebGL).
- * Copied from the owner's other app (thepowerhouse, components/nav/liquidLensGL.ts, owner's
- * request: "the exact one"), with one change: `paintTabs` takes the bar's colours, so SOOZ's
- * dark bar (Home / Discover / the viewer) gets dark glass and its photo / badge are painted too.
+ * Copied word for word from the owner's other app (thepowerhouse, components/nav/liquidLensGL.ts;
+ * owner's request: "exact like the Thepowerhouse one") — keep it identical to that file.
  *
  * The first version bent a copy of the tabs with an SVG filter. Safari runs SVG filters in
  * software and redid it on every frame while the lens moved, so on iPhone the lens only moved
@@ -322,32 +321,14 @@ function iconPaths(svg: SVGSVGElement): Path2D[] {
   return out;
 }
 
-/** The colours the glass is painted in (the bar's own: light pages white, Home / Discover dark) */
-export type GlassColours = { bg: string; ink: string; dark: boolean };
-const LIGHT: GlassColours = { bg: '#fff', ink: '#0f172a', dark: false }; // text-slate-900
-
-/** Photos seen through the glass (the You tab's), loaded so the canvas may read them */
-const photos = new Map<string, HTMLImageElement>();
-function photo(src: string, onLoad: () => void): HTMLImageElement | null {
-  let img = photos.get(src);
-  if (!img) {
-    img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.decoding = 'async';
-    img.onload = onLoad;
-    img.src = src;
-    photos.set(src, img);
-  }
-  return img.complete && img.naturalWidth ? img : null;
-}
+const INK = '#0f172a'; // text-slate-900
 
 /**
  * Paints what the glass shows: the white capsule with its edge and the tabs as in the copy
  * the SVG version bent (every label bold, the icons' lines a little heavier), read from the
  * real tabs on screen so it matches them exactly.
  */
-export function paintTabs(row: HTMLElement, tabs: (HTMLElement | null)[], colours: GlassColours = LIGHT, onPhoto: () => void = () => {}): HTMLCanvasElement | null {
-  const INK = colours.ink;
+export function paintTabs(row: HTMLElement, tabs: (HTMLElement | null)[]): HTMLCanvasElement | null {
   const rowW = row.offsetWidth;
   const rowH = row.offsetHeight;
   if (!rowW || !rowH) return null;
@@ -360,7 +341,7 @@ export function paintTabs(row: HTMLElement, tabs: (HTMLElement | null)[], colour
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
   ctx.setTransform(S, 0, 0, S, TEX_PAD_X * S, TEX_PAD_Y * S);
-  ctx.fillStyle = colours.bg;
+  ctx.fillStyle = '#fff';
   ctx.fillRect(-TEX_PAD_X, -TEX_PAD_Y, rowW + TEX_PAD_X * 2, rowH + TEX_PAD_Y * 2);
 
   // The capsule's edge (the copy's .liquid-clone-edge): its outline and soft shadows outside it,
@@ -380,12 +361,12 @@ export function paintTabs(row: HTMLElement, tabs: (HTMLElement | null)[], colour
     ctx.shadowOffsetY = dy * S;
     ctx.beginPath();
     stadiumPath(ctx, 0, 0, rowW, rowH);
-    ctx.fillStyle = colours.bg;
+    ctx.fillStyle = '#fff';
     ctx.fill();
     ctx.restore();
   };
-  shadowOutside(6, 14, colours.dark ? 'rgba(0,0,0,0.45)' : 'rgba(15,23,42,0.12)');
-  shadowOutside(-2, 5, colours.dark ? 'rgba(0,0,0,0.3)' : 'rgba(15,23,42,0.08)');
+  shadowOutside(6, 14, 'rgba(15,23,42,0.12)');
+  shadowOutside(-2, 5, 'rgba(15,23,42,0.08)');
   ctx.save();
   ctx.beginPath();
   stadiumPath(ctx, 0, 0, rowW, rowH);
@@ -400,7 +381,7 @@ export function paintTabs(row: HTMLElement, tabs: (HTMLElement | null)[], colour
   ctx.beginPath();
   stadiumPath(ctx, -0.3, -0.3, rowW + 0.6, rowH + 0.6);
   ctx.lineWidth = 0.6;
-  ctx.strokeStyle = colours.dark ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.16)';
+  ctx.strokeStyle = 'rgba(0,0,0,0.16)';
   ctx.stroke();
 
   const at = (el: Element) => {
@@ -409,30 +390,6 @@ export function paintTabs(row: HTMLElement, tabs: (HTMLElement | null)[], colour
   };
   for (const tab of tabs) {
     if (!tab) continue;
-    // SOOZ: the You tab shows the person's photo (a ring round it when it's the open tab)
-    const avatar = tab.querySelector('img[data-avatar]') as HTMLImageElement | null;
-    if (avatar) {
-      const box = at(avatar);
-      const r = box.w / 2;
-      const img = photo(avatar.currentSrc || avatar.src, onPhoto);
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(box.x + r, box.y + r, r, 0, Math.PI * 2);
-      ctx.clip();
-      if (img) ctx.drawImage(img, box.x, box.y, box.w, box.h);
-      else {
-        ctx.fillStyle = colours.dark ? 'rgba(255,255,255,0.2)' : 'rgba(15,23,42,0.12)';
-        ctx.fill();
-      }
-      ctx.restore();
-      if (tab.getAttribute('aria-current') === 'page') {
-        ctx.beginPath();
-        ctx.arc(box.x + r, box.y + r, r + 1, 0, Math.PI * 2);
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = INK;
-        ctx.stroke();
-      }
-    }
     const svg = tab.querySelector('svg');
     if (svg) {
       const box = at(svg);
@@ -455,7 +412,7 @@ export function paintTabs(row: HTMLElement, tabs: (HTMLElement | null)[], colour
       } else for (const p of iconPaths(svg)) ctx.stroke(p);
       ctx.restore();
     }
-    const label = tab.querySelector('[data-tab-label]') as HTMLElement | null;
+    const label = svg?.parentElement?.nextElementSibling as HTMLElement | null;
     if (label?.textContent) {
       const box = at(label);
       const cs = getComputedStyle(label);
@@ -475,21 +432,20 @@ export function paintTabs(row: HTMLElement, tabs: (HTMLElement | null)[], colour
         ctx.fillText(label.textContent, box.x + box.w / 2, box.y + box.h / 2);
       }
     }
-    // The unread count on Inbox, in its own colours
+    // The red count on Me
     const badge = tab.querySelector('[data-testid="count-badge"]') as HTMLElement | null;
     if (badge?.textContent) {
       const b = at(badge);
-      const bcs = getComputedStyle(badge);
       ctx.beginPath();
       stadiumPath(ctx, b.x - 2, b.y - 2, b.w + 4, b.h + 4);
-      ctx.fillStyle = colours.bg;
+      ctx.fillStyle = '#fff';
       ctx.fill();
       ctx.beginPath();
       stadiumPath(ctx, b.x, b.y, b.w, b.h);
-      ctx.fillStyle = bcs.backgroundColor || '#ef4444';
+      ctx.fillStyle = '#ef4444';
       ctx.fill();
-      ctx.font = `700 ${parseFloat(bcs.fontSize) || 11.5}px ${bcs.fontFamily}`;
-      ctx.fillStyle = bcs.color || '#fff';
+      ctx.font = `700 11.5px ${getComputedStyle(badge).fontFamily}`;
+      ctx.fillStyle = '#fff';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(badge.textContent, b.x + b.w / 2, b.y + b.h / 2 + 0.5);

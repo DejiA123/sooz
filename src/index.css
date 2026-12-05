@@ -234,18 +234,32 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   -webkit-tap-highlight-color: transparent;
 }
 
-/* ── Bottom bar: iOS 26 "liquid glass", copied from the owner's other app (thepowerhouse,
-   index.css `.liquid-*`; owner's request: "the exact one"). A floating frosted capsule; the open
-   tab sits on a soft grey pill, which inflates into a clear glass lens while the bar is pressed.
-   Its movement is springs run in BottomNav.tsx, so no transitions here. White on light pages
-   (data-bar="light"), dark glass on Home / Discover / the viewer (data-bar="dark"). */
+/* ── Bottom bar: iOS 26 "liquid glass", copied exactly from the owner's other app (thepowerhouse,
+   index.css `.liquid-*` / `.nav-fade`; owner's request: "exact like the Thepowerhouse one"). A
+   floating frosted capsule; the open tab sits on a soft grey pill, which inflates into a clear
+   glass lens while the bar is pressed. Its movement is springs run in BottomNav.tsx, so no
+   transitions here. The same white bar on every page, in thepowerhouse's font (Inter). */
+@font-face { font-family: 'Inter'; font-style: normal; font-weight: 300 600; font-display: swap; src: url(/fonts/inter-latin-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Inter'; font-style: normal; font-weight: 300 600; font-display: swap; src: url(/fonts/inter-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 .mobile-bottom-nav {
-  --liquid-ink: #0f172a; /* text-slate-900 */
+  font-family: 'Inter', sans-serif;
 }
-.mobile-bottom-nav[data-bar="dark"] {
-  --liquid-ink: #fff;
+/* thepowerhouse's installed app: the bar sits 24px off the bottom (not the full home-indicator gap) */
+@media (display-mode: standalone) {
+  :root { --bottom-nav-safe-area: 24px; }
 }
-.liquid-row { color: var(--liquid-ink); }
+/* The fade under the floating bottom bar (like YouVersion's): only below the bar, never
+   above it. The page's own background (--page-bg, lib/pageBg.ts), from behind the middle of
+   the glass (edge hidden) to strong at the very bottom (the home indicator area) */
+.nav-fade {
+  background: linear-gradient(
+    to top,
+    rgb(var(--page-bg, 255 255 255) / 0.95) 0%,
+    rgb(var(--page-bg, 255 255 255) / 0.9) 45%,
+    rgb(var(--page-bg, 255 255 255) / 0.5) 75%,
+    rgb(var(--page-bg, 255 255 255) / 0) 100%
+  );
+}
 .liquid-capsule {
   will-change: transform;
 }
@@ -260,22 +274,13 @@ input, textarea { -webkit-user-select: text; user-select: text; }
     0 1px 3px rgba(15, 23, 42, 0.07),
     inset 0 1px 0 rgba(255, 255, 255, 0.95);
 }
-.mobile-bottom-nav[data-bar="dark"] .liquid-capsule-bg {
-  background-color: rgba(22, 22, 28, 0.55);
-  -webkit-backdrop-filter: blur(16px) saturate(180%);
-  backdrop-filter: blur(16px) saturate(180%);
-  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 10px 30px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.1);
-}
 /* The open tab at rest: a soft grey pill */
 .liquid-pill {
   background: rgba(20, 16, 12, 0.09);
   will-change: transform;
 }
-.mobile-bottom-nav[data-bar="dark"] .liquid-pill {
-  background: rgba(255, 255, 255, 0.12);
-}
-/* Icons: the open tab's is solid at rest; while pressed it's the outline again, and the glass
-   shows every icon solid */
+/* Icons: the open tab's is solid black at rest (like YouVersion's); while pressed it's the
+   outline again, and the glass shows every icon solid */
 .liquid-row .tab-solid {
   opacity: 0;
 }
@@ -301,13 +306,10 @@ input, textarea { -webkit-user-select: text; user-select: text; }
     0 5px 16px rgba(15, 23, 42, 0.13),
     0 1px 3px rgba(15, 23, 42, 0.08);
 }
-.mobile-bottom-nav[data-bar="dark"] .liquid-lens { background: rgb(58, 59, 66); }
 .liquid-glass {
   -webkit-mask-image: -webkit-radial-gradient(white, black);
   isolation: isolate;
 }
-.liquid-clone-capsule { background: #fff; }
-.mobile-bottom-nav[data-bar="dark"] .liquid-clone-capsule { background: rgb(58, 59, 66); }
 .liquid-clone-edge {
   box-shadow:
     0 0 0 0.6px rgba(0, 0, 0, 0.16),

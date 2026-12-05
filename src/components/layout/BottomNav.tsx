@@ -1,5 +1,5 @@
 import { Fragment, lazy, startTransition, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type SVGProps } from "react";
-import { MessageCircle, PlusSquare, Search, CircleUserRound, type LucideIcon } from "lucide-react";
+import { Home, MessageCircle, PlusSquare, Search, UserRound, type LucideIcon } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
@@ -7,8 +7,9 @@ import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchChatList, isChatVisible, isMuted } from "@/services/api/chat";
 import { setIconBadge } from "@/lib/push";
-import { LENS_PAD, LiquidLensGL, paintTabs, type GlassColours } from "./nav/liquidLensGL";
-import { HomeOutline, SOLID_TAB_ICONS } from "./nav/TabIcons";
+import { LENS_PAD, LiquidLensGL, paintTabs } from "./nav/liquidLensGL";
+import { SOLID_TAB_ICONS } from "./nav/TabIcons";
+import { trackPageBg } from "@/lib/pageBg";
 
 // The create flow is heavy (camera, uploads, live studio) — only download it when opened.
 const CreateModal = lazy(() => import("@/components/create/CreateModal").then((m) => ({ default: m.CreateModal })));
@@ -22,11 +23,11 @@ type Tab = {
 };
 
 const TABS: Tab[] = [
-  { key: "home", label: "Home", path: "/", icon: HomeOutline, match: (p) => p === "/" || p === "/index" },
+  { key: "home", label: "Home", path: "/", icon: Home, match: (p) => p === "/" || p === "/index" },
   { key: "discover", label: "Discover", path: "/discover", icon: Search, match: (p) => p.startsWith("/discover") || p.startsWith("/archive") },
   { key: "create", label: "Create", icon: PlusSquare },
   { key: "inbox", label: "Inbox", path: "/chat", icon: MessageCircle, match: (p) => p.startsWith("/chat") },
-  { key: "you", label: "You", path: "/profile/me", icon: CircleUserRound, match: (p) => p.startsWith("/profile/me") || p.startsWith("/settings") },
+  { key: "you", label: "You", path: "/profile/me", icon: UserRound, match: (p) => p.startsWith("/profile/me") || p.startsWith("/settings") },
 ];
 
 /**
@@ -42,9 +43,10 @@ const TABS: Tab[] = [
  * stays only for phones without WebGL. Let go and it settles on that tab, shrinking back into the
  * grey pill as the tab opens. Every movement is a spring run each frame in `tick`, never a CSS
  * transition. Keyboards use the links.
- * SOOZ's own: its five tabs (Create opens the camera over the page, so the lens goes back to the
- * page's tab; re-tapping Home scrolls the feed to the top), the photo on You, the unread count on
- * Inbox, and a dark bar on Home / Discover / the full-screen viewer (white on every other page).
+ * Exactly as there on every page (owner's request: "make sure it's exact"): the same white bar,
+ * Inter labels, red count, person icon and fade below the bar, even over Home's videos. SOOZ's own
+ * are only its five tabs (Create opens the camera over the page, so the lens goes back to the
+ * page's tab; re-tapping Home scrolls the feed to the top).
  */
 const MOVE = { k: 480, z: 0.62 }; // where the lens is: a little behind the finger, overshooting where it stops
 const PRESS = { k: 820, z: 0.46 }; // how inflated it is (0 = the pill, 1 = the lens): pops, overshoots and settles
@@ -66,10 +68,6 @@ const RIM_PULL = 16; // how far (px) the very edge of the rim reaches in (it mir
 const SPREAD = 0.12; // colour fringes: red and blue bent this much less/more than green
 const RIM_BAND = 0.38; // the rim band, as a share of the lens's half-height
 const LOOK = { pull: RIM_PULL, spread: SPREAD, band: (LENS_H / 2) * RIM_BAND };
-
-// The glass's colours: white on light pages, dark glass on Home / Discover / the viewer
-const LIGHT_GLASS: GlassColours = { bg: "#fff", ink: "#0f172a", dark: false };
-const DARK_GLASS: GlassColours = { bg: "rgb(58, 59, 66)", ink: "#fff", dark: true };
 
 /** The lens's rim as a displacement map (only for phones without WebGL): inside the rim band,
  *  each point shows what lies further in, more and more steeply towards the edge. The same sums
@@ -114,9 +112,21 @@ function rimMap(W: number, H: number, scale: number) {
   return canvas.toDataURL("image/png");
 }
 
-/** Light bar on white pages; dark on Home / Discover and over the full-screen viewer */
-const lightBar = (isFeed: boolean) =>
-  typeof document !== "undefined" && !isFeed && document.body.classList.contains("light-page") && !document.body.classList.contains("reels-viewer-open");
+/** The red count on an icon's top-right corner, like WhatsApp's unread chats (99+ past 99).
+ *  thepowerhouse's CountBadge. */
+const CountBadge = ({ count, className, label = "unread" }: { count: number; className?: string; label?: string }) =>
+  count > 0 ? (
+    <span
+      className={cn(
+        "pointer-events-none absolute -right-1.5 -top-1.5 z-10 flex h-[20px] min-w-[20px] items-center justify-center rounded-full bg-red-500 px-[5px] text-[11.5px] font-bold leading-none text-white shadow-sm ring-2 ring-white tabular-nums animate-in zoom-in-50 duration-200",
+        className,
+      )}
+      aria-label={`${count} ${label}`}
+      data-testid="count-badge"
+    >
+      {count > 99 ? "99+" : count}
+    </span>
+  ) : null;
 
 export const BottomNav = () => {
   const location = useLocation();
@@ -135,7 +145,7 @@ export const BottomNav = () => {
   const { data: me } = useQuery({
     queryKey: ["nav-profile", user?.id],
     queryFn: async () => {
-      const { data } = await supabase.from("profiles").select("avatar_url, username").eq("id", user!.id).maybeSingle();
+      const { data } = await supabase.from("profiles").select("username").eq("id", user!.id).maybeSingle();
       return data;
     },
     enabled: !!user,
@@ -149,18 +159,6 @@ export const BottomNav = () => {
   // Pages with no tab of their own (Activity, Settings' sub-pages…) show no pill
   const noTabRef = useRef(active < 0);
   noTabRef.current = active < 0;
-
-  // The bar's colours follow the page (body.light-page is set by App's <StatusStrip />)
-  const [light, setLight] = useState(() => lightBar(isFeed));
-  const lightRef = useRef(light);
-  lightRef.current = light;
-  useLayoutEffect(() => {
-    const update = () => setLight(lightBar(isFeed));
-    update();
-    const mo = new MutationObserver(update);
-    mo.observe(document.body, { attributes: true, attributeFilter: ["class"] });
-    return () => mo.disconnect();
-  }, [isFeed]);
 
   const rowRef = useRef<HTMLDivElement>(null);
   const lensRef = useRef<HTMLDivElement>(null);
@@ -286,13 +284,12 @@ export const BottomNav = () => {
     if (bg) {
       const out = Math.max(0, -(left - 1)) * pc;
       const outR = Math.max(0, left + w + 1 - b.rowW) * pc;
-      const lightNow = lightRef.current;
-      const key = `${out.toFixed(2)}|${outR.toFixed(2)}|${pc.toFixed(3)}|${lightNow}`;
+      const key = `${out.toFixed(2)}|${outR.toFixed(2)}|${pc.toFixed(3)}`;
       if (key !== shown.current.bg) {
         shown.current.bg = key;
         bg.style.left = `${-out}px`;
         bg.style.right = `${-outR}px`;
-        bg.style.backgroundColor = lightNow ? `rgba(255, 255, 255, ${0.8 + 0.18 * pc})` : `rgba(22, 22, 28, ${0.55 + 0.3 * pc})`;
+        bg.style.backgroundColor = `rgba(255, 255, 255, ${0.8 + 0.18 * pc})`;
       }
     }
     const canvas = canvasRef.current;
@@ -394,12 +391,11 @@ export const BottomNav = () => {
     run();
   }, [active, draw, run, measureBase]);
   useLayoutEffect(() => {
-    shown.current.bg = "";
     draw();
-  }, [base, light, draw]);
+  }, [base, draw]);
 
   // The WebGL glass: made once; the picture of the tabs painted again when the row's size, the
-  // colours, the unread count, the photo or the fonts change
+  // unread count or the fonts change
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || glFailed) return;
@@ -423,18 +419,16 @@ export const BottomNav = () => {
     const gl = glRef.current;
     const row = rowRef.current;
     if (!gl || !row) return;
-    const picture = paintTabs(row, tabRefs.current, lightRef.current ? LIGHT_GLASS : DARK_GLASS, () => paintGlassRef.current());
+    const picture = paintTabs(row, tabRefs.current);
     if (!picture) return;
     gl.resize(row.offsetWidth, row.offsetHeight);
     gl.setTabs(picture, row.offsetWidth, row.offsetHeight);
     shown.current.canvas = false;
     draw();
   }, [draw]);
-  const paintGlassRef = useRef(paintGlass);
-  paintGlassRef.current = paintGlass;
   useEffect(() => {
     paintGlass();
-  }, [paintGlass, base, unreadChats, glFailed, light, active, me?.avatar_url]);
+  }, [paintGlass, base, unreadChats, glFailed]);
   useEffect(() => {
     const fonts = (document as Document & { fonts?: FontFaceSet }).fonts;
     if (!fonts) return;
@@ -538,41 +532,19 @@ export const BottomNav = () => {
   };
 
   /** One tab's icon and label (the real ones, and the copy seen through the glass) */
-  const tabFace = (tab: Tab, i: number, inLens: boolean) => {
+  const tabFace = (tab: Tab, inLens: boolean) => {
     const Icon = tab.icon;
-    const isActive = i === active;
-    // The open tab's icon is solid at rest, and every icon is solid seen through the glass (the
-    // outline stays for paintTabs to measure its place)
+    // The open tab's icon is solid black at rest, and every icon is solid seen through the glass
+    // (the outline stays for paintTabs to measure its place)
     const Solid = SOLID_TAB_ICONS[tab.key];
-    const avatar = tab.key === "you" ? me?.avatar_url : null;
     return (
       <span className="relative flex flex-col items-center gap-[3px]">
         <span className="relative flex h-7 items-center justify-center">
-          {tab.key === "inbox" && unreadChats > 0 && (
-            <span data-testid="count-badge" className="absolute -right-3 -top-1.5 z-[1] flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-amber-400 px-1 text-[10.5px] font-bold leading-none text-[#1a1204]">
-              {unreadChats > 99 ? "99+" : unreadChats}
-            </span>
-          )}
-          {avatar ? (
-            <img
-              data-avatar
-              src={avatar}
-              alt=""
-              draggable={false}
-              decoding="async"
-              className={cn("h-[25px] w-[25px] rounded-full object-cover ring-2", isActive ? "ring-current" : "ring-transparent")}
-            />
-          ) : (
-            <>
-              <Icon
-                className={cn("tab-outline h-[23px] w-[23px]", inLens && Solid && "opacity-0", tab.key === "create" && showCreate && !inLens && "rotate-45")}
-                strokeWidth={inLens ? 2 : 1.8}
-              />
-              {Solid && <Solid className={cn("tab-solid absolute inset-0 m-auto h-[23px] w-[23px]", inLens && "tab-solid-on")} />}
-            </>
-          )}
+          {tab.key === "inbox" && <CountBadge count={unreadChats} className="-right-3 -top-1.5" label={unreadChats === 1 ? "unread chat" : "unread chats"} />}
+          <Icon className={cn("tab-outline h-[23px] w-[23px] text-slate-900", inLens && Solid && "opacity-0")} strokeWidth={inLens ? 2 : 1.8} />
+          {Solid && <Solid className={cn("tab-solid absolute inset-0 m-auto h-[23px] w-[23px] text-slate-900", inLens && "tab-solid-on")} />}
         </span>
-        <span data-tab-label className={cn("text-[10.5px] leading-none", inLens ? "font-semibold" : "font-medium")}>{tab.label}</span>
+        <span data-tab-label className={cn("text-[10.5px] leading-none text-slate-900", inLens ? "font-semibold" : "font-medium")}>{tab.label}</span>
       </span>
     );
   };
@@ -594,7 +566,7 @@ export const BottomNav = () => {
               if (!handled.current) openCreate();
             }}
           >
-            {tabFace(tab, i, false)}
+            {tabFace(tab, false)}
           </button>
         );
       }
@@ -613,10 +585,13 @@ export const BottomNav = () => {
             if (i === active && tab.key === "home") { e.preventDefault(); window.dispatchEvent(new CustomEvent("sooz:feed-top")); }
           }}
         >
-          {tabFace(tab, i, false)}
+          {tabFace(tab, false)}
         </Link>
       );
     });
+
+  // The fade under the bar takes the page's real background colour (lib/pageBg.ts)
+  useEffect(() => trackPageBg(), []);
 
   const fw = base.w + MARGIN * 2;
   const fh = LENS_H + MARGIN * 2;
@@ -626,7 +601,6 @@ export const BottomNav = () => {
         aria-label="Main navigation"
         className="mobile-bottom-nav md:hidden select-none [-webkit-touch-callout:none]"
         data-immersive={isFeed ? "true" : undefined}
-        data-bar={light ? "light" : "dark"}
         draggable="false"
       >
         {/* The rim of the glass (phones without WebGL only): what's inside is drawn out and bent,
@@ -653,6 +627,10 @@ export const BottomNav = () => {
             </filter>
           </svg>
         )}
+        {/* Like YouVersion: the page fades out only below the floating bar (nothing above it),
+            in the page's own background colour. It starts behind the middle of the glass, so its
+            edge is hidden, and is strong by the bar's bottom edge */}
+        <div aria-hidden className="nav-fade pointer-events-none absolute inset-x-0 bottom-0 top-8" />
         <div ref={capsuleRef} className="liquid-capsule pointer-events-auto relative mx-auto h-[var(--bottom-nav-row-height)] w-full max-w-[560px]">
           <div ref={bgRef} aria-hidden className="liquid-capsule-bg absolute inset-y-0 left-0 right-0 rounded-full" />
           <div
@@ -677,12 +655,12 @@ export const BottomNav = () => {
                 <div className="liquid-glass absolute inset-0 overflow-hidden rounded-full">
                   <div ref={refractRef} className="absolute left-1/2 top-1/2" style={{ width: fw, height: fh, filter: `url(#${filterId})` }}>
                     <div ref={cloneRef} className="absolute left-0 top-0 origin-top-left" style={{ width: base.rowW, height: base.rowH }}>
-                      <div className="liquid-clone-capsule absolute rounded-full" style={{ inset: `-${MARGIN * 2}px -${MARGIN * 3}px` }} />
+                      <div className="absolute rounded-full bg-white liquid-clone-capsule" style={{ inset: `-${MARGIN * 2}px -${MARGIN * 3}px` }} />
                       <div className="liquid-clone-edge absolute inset-0 rounded-full" />
                       <div className="relative flex h-full w-full items-stretch" style={{ paddingLeft: ROW_PAD, paddingRight: ROW_PAD }}>
-                        {TABS.map((tab, i) => (
+                        {TABS.map((tab) => (
                           <span key={tab.key} className="flex h-full min-w-0 flex-1 items-center justify-center">
-                            {tabFace(tab, i, true)}
+                            {tabFace(tab, true)}
                           </span>
                         ))}
                       </div>
