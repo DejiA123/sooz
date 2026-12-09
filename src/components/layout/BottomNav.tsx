@@ -35,7 +35,9 @@ const TABS: Tab[] = [
  * (thepowerhouse, components/BottomNavigation.tsx — owner's request, Dec 2026: "the exact one").
  * At rest the open tab sits on a soft grey pill with its icon solid. A press inflates the pill into
  * a clear glass lens (about 1.24 tabs wide, a little taller than the bar, in ~0.1 s with a slight
- * overshoot); the whole bar brightens and swells ~3%, and bulges where the lens reaches its end.
+ * overshoot); the whole bar brightens and swells ~3%. The lens and the pill always stay inside
+ * the bar's ends: pushed against an end they're squashed there, and near an end the lens is no
+ * taller than the bar.
  * The lens follows the finger, wider and flatter the faster it moves and wobbling like a bubble as
  * it slows; inside it the tabs are magnified (~1.12x) and at its rim what's inside is drawn out
  * and mirrored, with blue/orange fringes. That's drawn with WebGL (nav/liquidLensGL.ts) from a
@@ -55,7 +57,8 @@ const PRESS = { k: 820, z: 0.46 }; // how inflated it is (0 = the pill, 1 = the 
 const JELLY = { k: 300, z: 0.3 };
 const STRETCH_PER_TAB = 0.024; // stretch for each tab a second it moves
 const STRETCH_MAX = 0.28;
-const OVERSHOOT = 9; // how far (px) past its usual place at an end tab the lens can be carried; the bar bulges with it
+const EDGE = 2.5; // the lens and the pill never come closer than this (px) to the bar's ends
+const END_RAMP = 26; // within this (px) of an end, the lens's height eases down to fit inside the bar's round end
 const ROW_PAD = 9.5; // the row's inset, so the pill at an end tab sits evenly in the bar's rounded end
 const damp = (s: { k: number; z: number }) => 2 * Math.sqrt(s.k) * s.z;
 const LENS_W = 1.24; // the lens, in tab widths
@@ -223,19 +226,30 @@ export const BottomNav = () => {
       w *= 1 + s;
       h *= 1 - s * 0.45;
     }
-    // At the end tabs it can be carried a little past the bar's end (the bar bulges with it);
-    // past that it's squashed against the end
-    const lo = w / 2 - 3;
-    const hi = b.rowW - w / 2 + 3;
-    let x = sp.x;
-    if (x < lo) x = lo - OVERSHOOT * Math.tanh((lo - x) / OVERSHOOT);
-    else if (x > hi) x = hi + OVERSHOOT * Math.tanh((x - hi) / OVERSHOOT);
-    const over = Math.abs(sp.x - x) * pc;
-    if (over > 0.01) {
-      const squash = Math.min(0.14, (over / Math.max(1, w)) * 0.9);
-      x += ((x < b.rowW / 2 ? 1 : -1) * (w * squash)) / 2;
+    // Always inside the bar, never past its ends (Dec 2026, the owner's request: "it should be
+    // within the island"; at the end tabs the lens went past the bar's end, which bulged with
+    // it, and after letting go the grey pill sprang back from outside the bar). Pushed against
+    // an end (sliding past the end tab, or springing back after letting go) it's squashed there
+    // instead, a little narrower and taller, like a bubble against a wall
+    w = Math.min(w, b.rowW - EDGE * 2);
+    const lo = EDGE + w / 2;
+    const hi = b.rowW - EDGE - w / 2;
+    let x = Math.min(hi, Math.max(lo, sp.x));
+    const push = Math.abs(sp.x - x);
+    if (push > 0.01 && !reduced) {
+      const squash = Math.min(0.18, (push / Math.max(1, w)) * 0.9);
       w *= 1 - squash;
       h *= 1 + squash * 0.5;
+      x = x < b.rowW / 2 ? EDGE + w / 2 : b.rowW - EDGE - w / 2;
+    }
+    // In the middle the lens rises a little above and below the bar, like iOS 26; near an end
+    // its height eases down until it's no taller than the bar, so its round end sits inside the
+    // bar's round end
+    const fit = b.rowH - EDGE * 2;
+    if (h > fit) {
+      const gap = Math.max(0, Math.min(x - w / 2, b.rowW - x - w / 2) - EDGE);
+      const f = Math.min(1, gap / END_RAMP);
+      h = fit + (h - fit) * f * f * (3 - 2 * f);
     }
     const left = x - w / 2;
     // Clear glass from early in the press until it has nearly shrunk back
@@ -270,7 +284,7 @@ export const BottomNav = () => {
         lens.style.transform = `translate3d(${left}px, -50%, 0)`;
       }
     }
-    // The bar swells and brightens while pressed, and bulges where the lens reaches its end
+    // The bar swells and brightens while pressed
     const cap = capsuleRef.current;
     const bg = bgRef.current;
     // Pressed, the open tab's solid icon goes back to its outline (the glass shows them solid)
@@ -282,13 +296,9 @@ export const BottomNav = () => {
     }
     if (cap) cap.style.transform = pc > 0.001 || p > 0.001 ? `scale(${1 + BAR_SWELL * p})` : "";
     if (bg) {
-      const out = Math.max(0, -(left - 1)) * pc;
-      const outR = Math.max(0, left + w + 1 - b.rowW) * pc;
-      const key = `${out.toFixed(2)}|${outR.toFixed(2)}|${pc.toFixed(3)}`;
+      const key = pc.toFixed(3);
       if (key !== shown.current.bg) {
         shown.current.bg = key;
-        bg.style.left = `${-out}px`;
-        bg.style.right = `${-outR}px`;
         bg.style.backgroundColor = `rgba(255, 255, 255, ${0.8 + 0.18 * pc})`;
       }
     }
