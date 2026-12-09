@@ -16,7 +16,7 @@
  */
 
 /** How far (css px) the canvas reaches past the tab row on every side: the lens is taller than
- *  the bar and pokes past its ends a little, and its shadow reaches further */
+ *  the bar in the middle, and its shadow reaches further */
 export const LENS_PAD = 28;
 /** How far the picture of the tabs reaches past the row (the rim reads from outside the lens) */
 const TEX_PAD_X = 56;

@@ -263,7 +263,7 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .liquid-capsule {
   will-change: transform;
 }
-/* The capsule itself (its own layer, so it can bulge where the lens reaches its end) */
+/* The capsule itself (its own layer, so it can brighten while pressed) */
 .liquid-capsule-bg {
   background-color: rgba(255, 255, 255, 0.8);
   -webkit-backdrop-filter: blur(10px) saturate(180%);
